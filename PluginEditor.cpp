@@ -236,6 +236,189 @@ void MiniMoonLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int
     juce::ColourGradient skirtGrad (juce::Colour (0xff32363e), cx - baseR * 0.4f, cy - baseR * 0.65f,
                                     juce::Colour (0xff090a0c), cx + baseR * 0.4f, cy + baseR * 0.75f, false);
     g.setGradientFill (skirtGrad);
+// ============================================================================
+// EDITOR PRINCIPAL (PAINEL MINIMOOG / U-HE DIVA + GAVETA SCOPE/FX)
+// ============================================================================
+MiniJJMoogAudioProcessorEditor::MiniJJMoogAudioProcessorEditor (MiniJJMoogAudioProcessor& p)
+    : AudioProcessorEditor (&p),
+      audioProcessor (p),
+      osc1Scope (p, 0, "OSC 1", juce::Colour (0xffffc845)),
+      osc2Scope (p, 1, "OSC 2", juce::Colour (0xff45e6ff)),
+      osc3Scope (p, 2, "OSC 3", juce::Colour (0xffff6b4a))
+{
+    setLookAndFeel (&miniMoonLookAndFeel);
+    buildCachedTextures();
+
+    // Barra superior: Titulo, Presets e Botao da Gaveta Diva
+    brandTitleLabel.setText ("MINI MOON  //  DIVA EDITION", juce::dontSendNotification);
+    brandTitleLabel.setFont (juce::Font (13.0f, juce::Font::bold));
+    brandTitleLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff2ece1));
+    brandTitleLabel.setJustificationType (juce::Justification::centredLeft);
+    addAndMakeVisible (brandTitleLabel);
+
+    for (auto* btn : { &prevPresetBtn, &nextPresetBtn, &scopeFxDrawerBtn })
+    {
+        btn->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff232730));
+        btn->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff6e1e2b));
+        btn->setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff2efe9));
+        btn->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffffd666));
+        addAndMakeVisible (btn);
+    }
+
+    const auto& presets = audioProcessor.getFactoryPresets();
+    for (int i = 0; i < static_cast<int> (presets.size()); ++i)
+        presetBox.addItem (presets[static_cast<size_t> (i)].name, i + 1);
+
+    presetBox.setSelectedId (audioProcessor.getCurrentProgram() + 1, juce::dontSendNotification);
+    presetBox.setColour (juce::ComboBox::textColourId, juce::Colour (0xffffd666));
+    presetBox.onChange = [this]
+    {
+        const int idx = presetBox.getSelectedId() - 1;
+        if (idx >= 0)
+            audioProcessor.applyPreset (idx);
+    };
+    addAndMakeVisible (presetBox);
+
+    prevPresetBtn.onClick = [this]
+    {
+        const int total = presetBox.getNumItems();
+        if (total > 0)
+        {
+            int idx = (presetBox.getSelectedId() - 2 + total) % total;
+            presetBox.setSelectedId (idx + 1, juce::sendNotification);
+        }
+    };
+
+    nextPresetBtn.onClick = [this]
+    {
+        const int total = presetBox.getNumItems();
+        if (total > 0)
+        {
+            int idx = (presetBox.getSelectedId()) % total;
+            presetBox.setSelectedId (idx + 1, juce::sendNotification);
+        }
+    };
+
+    scopeFxDrawerBtn.setClickingTogglesState (true);
+    scopeFxDrawerBtn.setToggleState (false, juce::dontSendNotification);
+    scopeFxDrawerBtn.onClick = [this]
+    {
+        isDrawerOpen = scopeFxDrawerBtn.getToggleState();
+        updateDrawerState();
+    };
+
+    // 1. CONTROLLERS
+    setupKnob (tuneSlider,    tuneLabel,    "TUNE",     MiniMoonLookAndFeel::KnobScaleStyle::bipolarFive);
+    setupKnob (glideSlider,   glideLabel,   "GLIDE",    MiniMoonLookAndFeel::KnobScaleStyle::zeroToTen);
+    setupKnob (pbRangeSlider, pbRangeLabel, "PB RANGE", MiniMoonLookAndFeel::KnobScaleStyle::zeroToTen);
+    setupKnob (modMixSlider,  modMixLabel,  "MOD MIX",  MiniMoonLookAndFeel::KnobScaleStyle::zeroToTen);
+    setupKnob (lfoRateSlider, lfoRateLabel, "LFO RATE", MiniMoonLookAndFeel::KnobScaleStyle::zeroToTen);
+
+    setupCombo (voiceModeBox, voiceModeLabel, "POLY MODE", { "Mono", "Poly 4", "Poly 8", "Poly 16" });
+
+    setupToggle (oscModBtn,    "OSC MOD",   MiniMoonLookAndFeel::SwitchAccent::orange);
+    setupToggle (osc3CtrlBtn,  "OSC 3 CTL", MiniMoonLookAndFeel::SwitchAccent::yellow);
+    setupToggle (legatoBtn,    "LEGATO",    MiniMoonLookAndFeel::SwitchAccent::blue);
+    setupToggle (retriggerBtn, "RETRIG",    MiniMoonLookAndFeel::SwitchAccent::blue);
+
+    // 2. OSCILLATOR BANK (Chaves rotativas com oitavas e icones vetoriais de onda)
+    setupSelectorKnob (osc1RangeKnob, osc1RangeLabel, "RANGE", MiniMoonLookAndFeel::RotarySelectorType::oscRange, 6);
+    setupKnob         (osc1FreqSlider, osc1FreqLabel, "FREQ",  MiniMoonLookAndFeel::KnobScaleStyle::bipolarFive);
+    setupSelectorKnob (osc1WaveKnob,  osc1WaveLabel,  "WAVE",  MiniMoonLookAndFeel::RotarySelectorType::oscWaveform, 7);
+
+    setupSelectorKnob (osc2RangeKnob, osc2RangeLabel, "RANGE", MiniMoonLookAndFeel::RotarySelectorType::oscRange, 6);
+    setupKnob         (osc2FreqSlider, osc2FreqLabel, "FREQ",  MiniMoonLookAndFeel::KnobScaleStyle::bipolarFive);
+    setupSelectorKnob (osc2WaveKnob,  osc2WaveLabel,  "WAVE",  MiniMoonLookAndFeel::RotarySelectorType::oscWaveform, 7);
+
+    setupSelectorKnob (osc3RangeKnob, osc3RangeLabel, "RANGE", MiniMoonLookAndFeel::RotarySelectorType::oscRange, 6);
+    setupKnob         (osc3FreqSlider, osc3FreqLabel, "FREQ",  MiniMoonLookAndFeel::KnobScaleStyle::bipolarFive);
+    setupSelectorKnob (osc3WaveKnob,  osc3WaveLabel,  "WAVE",  MiniMoonLookAndFeel::RotarySelectorType::oscWaveform, 7);
+
+    // 3. MIXER
+    setupKnob  (osc1VolSlider,  osc1VolLabel,  "OSC 1");
+    setupKnob  (osc2VolSlider,  osc2VolLabel,  "OSC 2");
+    setupKnob  (osc3VolSlider,  osc3VolLabel,  "OSC 3");
+    setupKnob  (noiseVolSlider, noiseVolLabel, "NOISE");
+    setupCombo (noiseColorBox,  noiseColorLabel, "NOISE TYPE", { "White", "Pink" });
+    setupKnob  (extVolSlider,   extVolLabel,   "EXT IN");
+    setupKnob  (overloadSlider, overloadLabel, "OVERLOAD");
+
+    // 4. MODIFIERS
+    setupToggle (filterModBtn, "FILTER MOD", MiniMoonLookAndFeel::SwitchAccent::orange);
+    kbTrackLabel.setText ("KB TRACK", juce::dontSendNotification);
+    kbTrackLabel.setFont (juce::Font (8.8f, juce::Font::bold));
+    kbTrackLabel.setColour (juce::Label::textColourId, juce::Colour (0xffe8e4dc));
+    kbTrackLabel.setJustificationType (juce::Justification::centred);
+    addAndMakeVisible (kbTrackLabel);
+
+    setupToggle (kbTrk1Btn, "1/3",  MiniMoonLookAndFeel::SwitchAccent::yellow);
+    setupToggle (kbTrk2Btn, "2/3",  MiniMoonLookAndFeel::SwitchAccent::yellow);
+    setupToggle (kbTrk3Btn, "FULL", MiniMoonLookAndFeel::SwitchAccent::yellow);
+
+    setupKnob (contourSlider,  contourLabel,  "CONTOUR");
+    setupKnob (cutoffSlider,   cutoffLabel,   "CUTOFF");
+    setupKnob (fAtkSlider,     fAtkLabel,     "F. ATTACK");
+    setupKnob (fDecSlider,     fDecLabel,     "F. DECAY");
+    setupKnob (fSusSlider,     fSusLabel,     "F. SUSTAIN");
+    setupKnob (lAtkSlider,     lAtkLabel,     "L. ATTACK");
+    setupKnob (lDecSlider,     lDecLabel,     "L. DECAY");
+    setupKnob (lSusSlider,     lSusLabel,     "L. SUSTAIN");
+    setupKnob (emphasisSlider, emphasisLabel, "EMPHASIS");
+
+    // 5. OUTPUT
+    setupKnob   (masterVolSlider, masterVolLabel, "VOLUME");
+    setupToggle (mainOutBtn,      "MAIN OUT",     MiniMoonLookAndFeel::SwitchAccent::red);
+
+    // 6. GAVETA INFERIOR: 3 OSCILOSCOPIOS + MULTI-EFEITOS
+    addChildComponent (osc1Scope);
+    addChildComponent (osc2Scope);
+    addChildComponent (osc3Scope);
+
+    // MXR Phase 90
+    setupToggle (phaserOnBtn,     "PHASE 90", MiniMoonLookAndFeel::SwitchAccent::orange);
+    setupToggle (phaserScriptBtn, "SCRIPT",   MiniMoonLookAndFeel::SwitchAccent::yellow);
+    setupKnob   (phaserSpeedSlider, phaserSpeedLabel, "SPEED");
+    setupKnob   (phaserMixSlider,   phaserMixLabel,   "MIX");
+
+    // Roland Juno Chorus
+    setupCombo (chorusModeBox, chorusModeLabel, "JUNO CHORUS", { "Off", "Mode I", "Mode II", "Mode I+II" });
+
+    // 70s Analog Flanger
+    setupToggle (flangerOnBtn, "70s FLANGER", MiniMoonLookAndFeel::SwitchAccent::blue);
+    setupKnob   (flangerRateSlider,   flangerRateLabel,   "RATE");
+    setupKnob   (flangerDepthSlider,  flangerDepthLabel,  "DEPTH");
+    setupKnob   (flangerManualSlider, flangerManualLabel, "MANUAL");
+    setupKnob   (flangerFbSlider,     flangerFbLabel,     "REGEN", MiniMoonLookAndFeel::KnobScaleStyle::bipolarFive);
+    setupKnob   (flangerMixSlider,    flangerMixLabel,    "MIX");
+
+    // Reverb Completo (Plate / Church / Tape / Studio)
+    setupToggle (reverbOnBtn, "REVERB", MiniMoonLookAndFeel::SwitchAccent::red);
+    setupCombo  (reverbTypeBox, reverbTypeLabel, "CHARACTER", { "Plate", "Church", "Tape", "Studio" });
+    setupKnob   (revPreDelaySlider, revPreDelayLabel, "PRE-DLY");
+    setupKnob   (revTailSlider,     revTailLabel,     "TAIL");
+    setupKnob   (revEqLowSlider,    revEqLowLabel,    "LOW CUT");
+    setupKnob   (revEqHighSlider,   revEqHighLabel,   "HI DAMP");
+    setupKnob   (revMixSlider,      revMixLabel,      "MIX");
+
+    // Attachments APVTS
+    auto& apvts = audioProcessor.apvts;
+    tuneAtt      = std::make_unique<SliderAttachment> (apvts, "tune", tuneSlider);
+    glideAtt     = std::make_unique<SliderAttachment> (apvts, "glide", glideSlider);
+    pbRangeAtt   = std::make_unique<SliderAttachment> (apvts, "pitch_bend_range", pbRangeSlider);
+    modMixAtt    = std::make_unique<SliderAttachment> (apvts, "mod_mix", modMixSlider);
+    lfoRateAtt   = std::make_unique<SliderAttachment> (apvts, "lfo_rate", lfoRateSlider);
+    voiceModeAtt = std::make_unique<ComboAttachment>  (apvts, "voice_mode", voiceModeBox);
+    oscModAtt    = std::make_unique<ButtonAttachment> (apvts, "osc_mod_on", oscModBtn);
+    osc3CtrlAtt  = std::make_unique<ButtonAttachment> (apvts, "osc3_ctrl_on", osc3CtrlBtn);
+    legatoAtt    = std::make_unique<ButtonAttachment> (apvts, "legato_on", legatoBtn);
+    retriggerAtt = std::make_unique<ButtonAttachment> (apvts, "retrigger_on", retriggerBtn);
+
+    osc1RangeAtt = std::make_unique<SliderAttachment> (apvts, "osc1_range", osc1RangeKnob);
+    osc1FreqAtt  = std::make_unique<SliderAttachment> (apvts, "osc1_freq",  osc1FreqSlider);
+    osc1WaveAtt  = std::make_unique<SliderAttachment> (apvts, "osc1_wave",  osc1WaveKnob);
+
+    osc2RangeAtt = std::make_unique<SliderAttachment> (apvts, "osc2_range", osc2RangeKnob);
+
     g.fillEllipse (cx - baseR, cy - baseR, baseR * 2.0f, baseR * 2.0f);
 
     g.setColour (juce::Colour (0xff5c626d));
