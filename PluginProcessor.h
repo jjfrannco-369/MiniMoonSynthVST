@@ -42,7 +42,6 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
-    // Buffers circulares para os 3 osciloscopios da gaveta inferior
     static constexpr int scopeBufferSize = 512;
     std::array<std::array<float, scopeBufferSize>, 3> oscScopeBuffers {};
     std::atomic<int> scopeWritePos { 0 };
@@ -86,11 +85,9 @@ private:
         uint64_t ageCounter = 0;
         std::array<double, 3> phases { 0.0, 0.0, 0.0 };
 
-        // Filtro dedicado por voz (corrige o comportamento erratico no modo Poly)
         juce::dsp::StateVariableTPTFilter<float> voiceFilter;
     };
 
-    // Estruturas DSP para os efeitos vintage
     struct AllPassStage
     {
         float a1 = 0.0f;
@@ -119,7 +116,6 @@ private:
     uint64_t voiceAgeTick = 0;
     std::array<SynthVoice, maxPolyVoices> voices;
 
-    // Estado exclusivo do modo Mono (preserva exatamente o comportamento original)
     std::array<double, 3> oscPhases { 0.0, 0.0, 0.0 };
     double lfoPhase = 0.0;
     double targetMidiPitch = 60.0;
@@ -143,24 +139,20 @@ private:
     juce::Random rng;
     juce::dsp::StateVariableTPTFilter<float> moogFilter;
 
-    // 1. MXR Phase 90 (4 estagios all-pass estereo)
     std::array<std::array<AllPassStage, 4>, 2> phaserStages;
     std::array<float, 2> phaserFeedbackState { 0.0f, 0.0f };
     double phaserLfoPhase = 0.0;
 
-    // 2. Roland Juno Chorus (Linha de atraso BBD estereo)
     static constexpr int chorusBufferSize = 4096;
     std::array<std::vector<float>, 2> chorusBuffer;
     int chorusWriteIdx = 0;
     double chorusLfoPhase = 0.0;
 
-    // 3. Flanger Anos 70 (Curta latencia + feedback positivo/negativo)
     static constexpr int flangerBufferSize = 2048;
     std::array<std::vector<float>, 2> flangerBuffer;
     int flangerWriteIdx = 0;
     double flangerLfoPhase = 0.0;
 
-    // 4. Reverb Completo (Pre-Delay + EQ + Plate/Church/Tape)
     static constexpr int preDelayMaxSamples = 48000;
     std::array<std::vector<float>, 2> preDelayBuffer;
     int preDelayWriteIdx = 0;
